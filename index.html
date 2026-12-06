@@ -98,7 +98,8 @@ function apply(d){
   S.mosques=d.mosques;
   S.halaqat=d.halaqat.map(h=>({id:h.id,name:h.name,mosqueId:h.mosque_id}));
   S.students=d.students.map(s=>({id:s.id,name:s.name,halaqaId:s.halaqa_id}));
-  S.users=d.users.map(u=>({id:u.id,name:u.name,username:u.username,role:u.role,mosqueId:u.mosque_id,halaqaId:u.halaqa_id}));
+  const hm={};S.halaqat.forEach(h=>hm[h.id]=h.mosqueId);
+  S.users=d.users.map(u=>({id:u.id,name:u.name,username:u.username,role:u.role,mosqueId:u.mosque_id||hm[u.halaqa_id]||null,halaqaId:u.halaqa_id}));
   S.attMap={};
   d.attendance.forEach(a=>{if(!a.marks||!Object.keys(a.marks).length)return;const id=a.day+'_'+a.halaqa_id;S.attMap[id]={id,date:a.day,halaqaId:a.halaqa_id,marks:a.marks}});
 }
@@ -152,7 +153,7 @@ const curMonth=()=>S.sel.month||today().slice(0,7);
 const attId=(d,h)=>d+'_'+h;
 const mosqueName=id=>(S.mosques.find(m=>m.id===id)||{}).name||'—';
 const halaqaName=id=>(S.halaqat.find(h=>h.id===id)||{}).name||'—';
-const studentsOf=h=>S.students.filter(s=>s.halaqaId===h).sort(byName);
+const studentsOf=h=>S.students.filter(s=>s.halaqaId===h);
 
 /* ---------- العرض ---------- */
 function render(){

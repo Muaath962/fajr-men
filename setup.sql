@@ -16,7 +16,8 @@ create table if not exists halaqat (
 create table if not exists students (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  halaqa_id uuid not null references halaqat(id) on delete cascade
+  halaqa_id uuid not null references halaqat(id) on delete cascade,
+  seq bigint generated always as identity
 );
 create table if not exists users (
   id uuid primary key default gen_random_uuid(),
@@ -126,7 +127,7 @@ begin
         from mosques m where u.role = 'admin' or m.id = mid), '[]'::jsonb),
     'halaqat', coalesce((select jsonb_agg(jsonb_build_object('id', h.id, 'name', h.name, 'mosque_id', h.mosque_id))
         from halaqat h where h.id in (select _visible_halaqat(u))), '[]'::jsonb),
-    'students', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'halaqa_id', s.halaqa_id))
+    'students', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'halaqa_id', s.halaqa_id) order by s.seq)
         from students s where s.halaqa_id in (select _visible_halaqat(u))), '[]'::jsonb),
     'users', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'username', x.username,
           'role', x.role, 'mosque_id', x.mosque_id, 'halaqa_id', x.halaqa_id))
@@ -217,7 +218,7 @@ begin
   u := _auth(p_token);
   if not _can_halaqa(u, p_halaqa_id) then raise exception 'forbidden'; end if;
   insert into students(name, halaqa_id)
-    select left(trim(x), 120), p_halaqa_id from unnest(p_names) x where trim(x) <> '' limit 300;
+    select left(trim(x), 120), p_halaqa_id from unnest(p_names) with ordinality as n(x, i) where trim(x) <> '' order by i limit 300;
   get diagnostics n = row_count;
   return n;
 end $$;

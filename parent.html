@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رجال الفجر - صفحة ولي الأمر</title>
+<meta name="theme-color" content="#7A4E33">
+<meta property="og:type" content="website">
+<meta property="og:title" content="رجال الفجر - صفحة ولي الأمر">
+<meta property="og:description" content="تابع شعلة ابنك وتقرير حضوره لصلاة الفجر">
+<meta property="og:image" content="https://muaath962.github.io/fajr-men/assets/og.png">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<div class="hd"><img src="assets/logo.png" alt=""><div class="t"><h1>رجال الفجر</h1><small>صفحة ولي الأمر</small></div></div>
+<main id="m"></main>
+<script src="config.js"></script>
+<script src="flame.js"></script>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toEn=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const P={phone:'',kids:null,err:'',busy:false,month:{}};
+async function rpc(fn,args){
+  const C=window.FAJR_CONFIG||{};
+  const h={'Content-Type':'application/json',apikey:C.key};
+  if(C.key.indexOf('eyJ')===0)h.Authorization='Bearer '+C.key;
+  const r=await fetch(C.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(args)});
+  if(!r.ok)throw new Error('server');return r.json();
+}
+async function go(ph){
+  const phone=toEn(ph||'').replace(/\D/g,'');
+  if(phone.length<8){P.err='أدخل رقم الجوال (8 أرقام على الأقل)';render();return}
+  P.busy=true;P.err='';render();
+  try{
+    const r=await rpc('app_parent_report',{p_phone:phone});
+    if(r&&r.error){P.err=r.error==='locked'?'محاولات كثيرة، حاول بعد قليل':r.error==='not_found'?'لم نجد طالبًا بهذا الرقم. تأكد من الرقم أو تواصل مع معلم الحلقة.':'رقم غير صحيح';P.kids=null}
+    else{P.kids=r.children||[];P.phone=phone;try{localStorage.setItem('fajr_parent',phone)}catch(e){}}
+  }catch(e){P.err='تعذر الاتصال، حاول مرة أخرى';P.kids=null}
+  P.busy=false;render();
+}
+function forget(){try{localStorage.removeItem('fajr_parent')}catch(e){}P.kids=null;P.phone='';P.err='';render()}
+function monthsOf(hist){const s={};hist.forEach(h=>s[h[0].slice(0,7)]=1);const cur=new Date().toISOString().slice(0,7);s[cur]=1;return Object.keys(s).sort().reverse()}
+function kid(c){
+  const hist=c.history||[],f=Flame.calc(hist,c.flame_from),months=monthsOf(hist);
+  const m=P.month[c.id]&&months.includes(P.month[c.id])?P.month[c.id]:months[0];
+  const map={};hist.forEach(h=>map[h[0]]=h[1]);
+  let tp=0,ta=0,te=0;hist.forEach(h=>{if(h[1]==='p')tp++;else if(h[1]==='a')ta++;else if(h[1]==='e')te++});
+  const q=m.split('-').map(Number),n=new Date(q[0],q[1],0).getDate(),first=new Date(q[0],q[1]-1,1).getDay();
+  const lead=(first+1)%7; /* السبت أول الأسبوع */
+  let cells='',p=0,a=0,e=0;
+  ['س','ح','ن','ث','ر','خ','ج'].forEach(d=>cells+=`<div class="h">${d}</div>`);
+  for(let i=0;i<lead;i++)cells+='<i class="x"></i>';
+  for(let d=1;d<=n;d++){const k=m+'-'+String(d).padStart(2,'0'),v=map[k]||'';if(v==='p')p++;else if(v==='a')a++;else if(v==='e')e++;cells+=`<i class="${v||''}">${d}</i>`}
+  const rec=p+a;const pct=rec?Math.round(p/rec*100):0;
+  const mname=new Date(q[0],q[1]-1,1).toLocaleDateString('ar',{month:'long',year:'numeric'});
+  return`<div class="card"><h2 style="font-size:18px;margin-bottom:2px">${esc(c.name)}</h2><div class="mu" style="margin-bottom:6px">${esc(c.halaqa||'')}${c.mosque?' · '+esc(c.mosque):''}</div>
+  <div class="big" style="--fc:${f.color}55">${Flame.svg(f.lvl,110)}<div class="no" style="color:${f.color}">${f.count}</div><div class="lv" style="color:${f.color}">${esc(f.name)}</div>
+  <div class="mu">${f.count?'يومًا متتاليًا من الحضور':'ابدأ الشعلة بحضور الفجر'}</div></div>
+  ${f.risk?`<div class="card" style="background:#fffaf0;border-color:#f1d9a6;color:#9a6200;margin:10px 0 0;font-weight:700">⚠ ${esc(Flame.riskText(f))}</div>`:''}
+  ${f.next?`<div style="margin-top:12px"><div class="row sp mu"><span>باقٍ ${f.next} للوصول إلى «${esc(f.nextName)}»</span><span>${f.pct}%</span></div><div class="bar"><i style="width:${f.pct}%"></i></div></div>`:`<p class="mu" style="text-align:center">وصل إلى أعلى مستوى 🎉</p>`}
+  <div class="stats" style="margin-top:12px"><div><b style="color:${f.color}">${f.best}</b><span>أعلى رقم</span></div><div><b style="color:var(--ok)">${tp}</b><span>إجمالي الحضور</span></div><div><b style="color:var(--no)">${ta}</b><span>إجمالي الغياب</span></div><div><b style="color:var(--ex)">${te}</b><span>أعذار</span></div></div></div>
+  <div class="card"><div class="row sp"><h2 style="margin:0">سجل الحضور</h2><select data-k="${esc(c.id)}" style="width:auto">${months.map(x=>`<option value="${x}" ${x===m?'selected':''}>${esc(new Date(+x.slice(0,4),+x.slice(5)-1,1).toLocaleDateString('ar',{month:'long',year:'numeric'}))}</option>`).join('')}</select></div>
+  <div class="cal">${cells}</div>
+  <div class="row mu" style="margin-top:10px;flex-wrap:wrap;font-size:12px"><span><b style="color:var(--ok)">■</b> حاضر ${p}</span><span><b style="color:var(--no)">■</b> غائب ${a}</span><span><b style="color:var(--ex)">■</b> عذر ${e}</span></div>
+  <p style="margin:10px 0 0;font-weight:700">نسبة الحضور في ${esc(mname)}: ${pct}%</p></div>`;
+}
+function render(){
+  const m=$('#m');
+  if(P.kids){m.innerHTML=(P.kids.length?P.kids.map(kid).join(''):'<div class="card empty">لا توجد بيانات</div>')+`<button class="btn sec full" data-a="out">تغيير الرقم</button><p class="mu" style="text-align:center">تُحدَّث البيانات عند فتح الصفحة</p>`;return}
+  m.innerHTML=`<div class="card" style="margin-top:20px"><h2 style="font-size:18px">تابع ابنك في صلاة الفجر 🌅</h2><p class="mu" style="margin-top:0">أدخل رقم جوالك المسجّل لدى معلم الحلقة لعرض الشعلة وسجل الحضور.</p>
+  <div class="f"><label>رقم الجوال</label><input id="ph" type="tel" inputmode="tel" dir="ltr" autocomplete="tel" value="${esc(P.phone)}"></div>
+  <div class="err">${esc(P.err)}</div><button class="btn full" data-a="go" ${P.busy?'disabled':''}>${P.busy?'جارٍ البحث…':'عرض التقرير'}</button></div>`;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;if(b.dataset.a==='go')go($('#ph').value);else if(b.dataset.a==='out')forget()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ph')go(e.target.value)});
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){P.month[k]=e.target.value;render()}});
+let saved='';try{saved=localStorage.getItem('fajr_parent')||''}catch(e){}
+P.phone=saved;render();if(saved)go(saved);
+</script>
+</body>
+</html>

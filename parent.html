@@ -23,7 +23,7 @@
 "use strict";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const toEn=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const toEn=s=>String(s).replace(/[٠-٩۰-۹０-９]/g,d=>{const c=d.charCodeAt(0);return String(c>=0xFF10?c-0xFF10:c>=0x6F0?c-0x6F0:c-0x660)});
 const P={phone:'',kids:null,err:'',busy:false,month:{}};
 async function rpc(fn,args){
   const C=window.FAJR_CONFIG||{};

@@ -33,7 +33,7 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const byName=(a,b)=>String(a.name).localeCompare(String(b.name),'ar');
 const pad=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
-const toEn=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+const toEn=s=>String(s).replace(/[٠-٩۰-۹０-９]/g,d=>{const c=d.charCodeAt(0);return String(c>=0xFF10?c-0xFF10:c>=0x6F0?c-0x6F0:c-0x660)});
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2800)}
 function openModal(h){$('#mbox').innerHTML=h;$('#modal').classList.add('on')}
 function closeModal(){$('#modal').classList.remove('on');$('#mbox').innerHTML=''}
@@ -289,10 +289,10 @@ function openForm(title,fields,init,onSave){
 }
 function parseLines(txt){
   const names=[],phones=[];let bad='';
-  txt.split('\n').forEach(l=>{l=l.trim();if(!l)return;
+  txt.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,'').split('\n').forEach(l=>{l=l.trim();if(!l)return;
     const m=l.match(/^(.*?)[\s\-–—:،,]+(\+?[\d٠-٩][\d٠-٩\s\-]{6,})$/);
     let n=l,p='';
-    if(m&&m[1].trim()){n=m[1].trim();p=toEn(m[2]).replace(/[\s\-]+/g,'')}
+    if(m&&m[1].trim()){n=m[1].trim();p=toEn(m[2]).replace(/\D/g,'')}
     if(p&&p.replace(/\D/g,'').length<8)bad=bad||n;
     names.push(n);phones.push(p)});
   return{names,phones,bad};
@@ -334,7 +334,7 @@ function entityForm(t,id){
       const cur=S.students.find(x=>x.id===id);
       openForm('تعديل طالب',[{k:'name',label:'اسم الطالب'},{k:'phone',label:'رقم جوال ولي الأمر (لصفحة ولي الأمر)',type:'tel',ltr:1}],cur,async v=>{
         if(!v.name)return'أدخل الاسم';if(!phoneOk(v.phone))return'رقم الجوال غير صحيح (8 أرقام على الأقل)';
-        await write('app_save_student',{p_id:id,p_name:v.name,p_phone:toEn(v.phone)});await reload()});
+        await write('app_save_student',{p_id:id,p_name:v.name,p_phone:toEn(v.phone).replace(/\D/g,'')});await reload()});
     }else{
       if(!sc.hid){toast('لا توجد حلقة');return}
       openForm('إضافة طلاب',[{k:'names',label:'اسم الطالب، ويمكن إضافة جوال ولي الأمر بعد الاسم. لعدة طلاب اكتب كل طالب في سطر',type:'area',ph:'سالم\nعمران - 99123456\nقصي 91234567'}],{},async v=>{

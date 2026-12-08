@@ -23,7 +23,7 @@
 "use strict";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const toEn=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const toEn=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 const P={phone:'',kids:null,err:'',busy:false,month:{}};
 async function rpc(fn,args){
   const C=window.FAJR_CONFIG||{};
@@ -35,10 +35,10 @@ async function rpc(fn,args){
 async function go(ph){
   const phone=toEn(ph||'').replace(/\D/g,'');
   if(phone.length<8){P.err='أدخل رقم الجوال (8 أرقام على الأقل)';render();return}
-  P.busy=true;P.err='';render();
+  P.phone=phone;P.busy=true;P.err='';render();
   try{
     const r=await rpc('app_parent_report',{p_phone:phone});
-    if(r&&r.error){P.err=r.error==='locked'?'محاولات كثيرة، حاول بعد قليل':r.error==='not_found'?'لم نجد طالبًا بهذا الرقم. تأكد من الرقم أو تواصل مع معلم الحلقة.':'رقم غير صحيح';P.kids=null}
+    if(r&&r.error){P.err=r.error==='locked'?'محاولات كثيرة، حاول بعد قليل':r.error==='not_found'?'لم نجد طالبًا بالرقم '+phone+'. تأكد من الرقم أو تواصل مع معلم الحلقة.':'رقم غير صحيح';P.kids=null}
     else{P.kids=r.children||[];P.phone=phone;try{localStorage.setItem('fajr_parent',phone)}catch(e){}}
   }catch(e){P.err='تعذر الاتصال، حاول مرة أخرى';P.kids=null}
   P.busy=false;render();

@@ -7,17 +7,46 @@ cl=lambda v,a=0.,b=1.:max(a,min(b,v));mix=lambda a,b,u:a+(b-a)*u
 eo=lambda u:1-(1-cl(u))**3;ei=lambda u:cl(u)**3;io=lambda u:cl(u)**2*(3-2*cl(u))
 gy,gx=np.mgrid[0:H//4,0:W//4].astype(np.float32);gx=gx*4+1.5;gy=gy*4+1.5
 _c={}
-def art(n):
-    if n in _c:return _c[n]
-    im=cv2.imread(f'art/{n}.jpg');q=cv2.resize(im,(SW//4,SH//4),interpolation=cv2.INTER_AREA);h=cv2.cvtColor(q,cv2.COLOR_BGR2HSV).astype(int)
+def art(n,im=None):
+    if n in _c and im is None:return _c[n]
+    if im is None:im=cv2.imread(f'art/{n}.jpg')
+    q=cv2.resize(im,(SW//4,SH//4),interpolation=cv2.INTER_AREA);h=cv2.cvtColor(q,cv2.COLOR_BGR2HSV).astype(int)
     k=((h[...,1]>120)&(h[...,2]>95)&((abs(h[...,0]-88)<15)|(h[...,0]>168)|(h[...,0]<5))).astype(np.float32)
     if n in('hcu','pcu','dawn','hcuO','pcuO'):k*=0
     w=cv2.GaussianBlur(k,(0,0),9);w=np.clip(w*2.2,0,1);gl=cv2.GaussianBlur(q.astype(np.float32)*k[...,None],(0,0),16)
     d={'im':im,'key':w,'glow':gl}
     if os.path.exists(f'/tmp/lay/{n}_b.png'):d['bg']=cv2.imread(f'/tmp/lay/{n}_b.png');d['m']=cv2.imread(f'/tmp/lay/{n}_m.png',0)
     _c[n]=d;return d
+# ===== رسمات متتابعة: وضعيات مرسومة + رسمات بينية + انتقال خاطف
+_k={}
+def sk(n):
+    if n not in _k:
+        im=cv2.imread(f'art/{n}.jpg');x=np.arange(256)/255.;h=np.bincount(cv2.cvtColor(im,6).ravel(),minlength=256)/im[...,0].size;g=1.
+        while g>.58 and (h*x**g*255).sum()<(43 if n[0]=='A' or n=='face' else 38):g-=.02
+        _k[n]=cv2.LUT(im,np.uint8(np.clip(x**g*255,0,255)))
+    return _k[n]
+def seq(sh,t):
+    from tween import tween
+    K=sh['keys'];i=max(j for j,k in enumerate(K) if k[0]<=t+1e-6 or j==0);f=round((t-K[i][0])*24);nx=K[i+1] if i+1<len(K) else None;r=round((nx[0]-t)*24) if nx else 99
+    a=K[i][1];mv=0
+    if f<3 and i:p=(K[i-1][1],a,(.8,.93,.98)[f]);mv=(1,.4,0)[f]
+    elif nx and r<=2:p=(a,nx[1],(.3,.15)[r-1]);mv=(1,.4)[r-1]
+    elif nx:
+        h=(t-K[i][0])/(nx[0]-K[i][0]);p=(a,nx[1],round(.075*io(h)*30)/30)
+    else:p=(a,a,0)
+    key=tuple(p)
+    if _c.get('sk')!=key:
+        im=sk(p[0]) if p[2]==0 else tween(sk(p[0]),sk(p[1]),p[2]);art('SEQ',im);_c['sk']=key
+    return mv
+def cam(sh,t):
+    C=sh['cam'];i=max(j for j,k in enumerate(C) if k[0]<=t+1e-6 or j==0)
+    if i+1==len(C):return C[i][1:]
+    u=io((t-C[i][0])/(C[i+1][0]-C[i][0]));return [mix(x,y,u) for x,y in zip(C[i][1:],C[i+1][1:])]
+# الوجه أثناء الكلام: رمش من رسمة العيون المغلقة
+EYES={'hcu':('heroB',(.56,.336,.17,.028)),'pcu':('rivalB',(.43,.3,.2,.055))}
 # مناطق الرياح (مركز ونصف قطر بنسبة اللوحة، والقوة)
 WIND={'hcu':[(.06,.46,.2,.09,13)],'dawn':[(.93,.27,.16,.05,9),(.9,.75,.2,.25,7)],'face':[(.07,.41,.1,.05,9),(.04,.6,.09,.14,12),(.95,.6,.1,.15,12)],'pcu':[(.08,.8,.22,.16,6)],'rival':[(.1,.6,.2,.3,8)],'charge':[(.22,.1,.18,.09,20),(.75,.35,.2,.15,14)],'lunge':[(.3,.1,.4,.13,18)],'leap':[(.12,.45,.2,.2,16),(.5,.62,.3,.14,8)],'hit':[(.2,.27,.28,.12,18)],'wave':[(.8,.35,.25,.2,14)],'block':[(.12,.1,.16,.07,18),(.1,.35,.18,.2,12)],'land':[(.12,.4,.13,.04,10)],'dodge':[(.3,.47,.2,.06,14),(.85,.42,.2,.12,10)]}
+HEAD={'hcu':(.52,.36,.3,.17),'pcu':(.52,.32,.33,.2)};BOB=[None]
 def wmap(n):
     k='w'+n
     if k in _c:return _c[k]
@@ -33,13 +62,15 @@ def maps(n,cx,cy,z,ang=0,ox=0,oy=0,t=0,wind=1,en=1,clamp=True):
     if n in WIND and wind:
         w=cv2.remap(wmap(n),q[0],q[1],1)*wind;p=mx*.011+my*.006
         mx=mx+w*np.sin(p-T*7)*.6;my=my+w*np.sin(p*1.3-T*8.5+1)
+    if n in HEAD and BOB[0]:
+        a,b,c_,e=HEAD[n];w=np.exp(-(np.maximum(0,((mx/SW-a)/c_)**2+((my/SH-b)/e)**2-.5)*1.6));v=BOB[0];mx=mx-w*np.float32(v[0]);my=my-w*np.float32(v[1])
     if en:
         k=cv2.remap(art(n)['key'],q[0],q[1],1)*en*4.2
         mx=mx+k*(np.sin(my*.021+T*13)+.6*np.sin(my*.047-T*19+mx*.02));my=my+k*(np.sin(mx*.019-T*11)+.6*np.sin(mx*.043+T*17))
     return mx,my,q
 up=lambda m:cv2.resize(m,(W,H),interpolation=cv2.INTER_LINEAR)
 def samp(img,m,border=cv2.BORDER_REFLECT):return cv2.remap(img,up(m[0]),up(m[1]),cv2.INTER_LINEAR,borderMode=border)
-def base(n,cx,cy,z,t,ang=0,ox=0,oy=0,par=1.045,wind=1,en=1,fg=None,open_=0,flick=.3):
+def base(n,cx,cy,z,t,ang=0,ox=0,oy=0,par=1.045,wind=1,en=1,fg=None,open_=0,flick=.3,shut=0):
     A=art(n)
     if 'bg' in A and par!=1 or fg:
         f=fg or {};mb=maps(n,cx,cy,1+(z-1)*.7 if z>1 else z,ang*.6,ox*.5,oy*.5,t,0,0);out=samp(A['bg'],mb).astype(np.float32)
@@ -56,6 +87,8 @@ def base(n,cx,cy,z,t,ang=0,ox=0,oy=0,par=1.045,wind=1,en=1,fg=None,open_=0,flick
     if open_:
         B=art(n+'O')['im'];e={'hcu':(.555,.427,.1,.032),'pcu':(.43,.405,.15,.05)}[n];im2=samp(B,m).astype(np.float32)
         w=np.exp(-(np.maximum(0,((m[0]/SW-e[0])/e[2])**2+((m[1]/SH-e[1])/e[3])**2-.55)*3.5)).astype(np.float32);w=up(np.where(w>.02,w,0))[...,None]*open_;out=out*(1-w)+im2*w
+    if shut:
+        bn,e=EYES[n];im2=samp(art(bn)['im'],m).astype(np.float32);w=np.exp(-(np.maximum(0,((m[0]/SW-e[0])/e[2])**2+((m[1]/SH-e[1])/e[3])**2-.6)*4)).astype(np.float32);w=up(np.where(w>.02,w,0))[...,None]*shut;out=out*(1-w)+im2*w
     if en and flick:
         T=math.floor(t*12);g=up(cv2.remap(A['glow'],m[0]/4,m[1]/4,1,borderMode=cv2.BORDER_CONSTANT));out=out+g*(.45+flick*(rng(T).random()+.5*math.sin(T*2.1)))
     return out
@@ -118,12 +151,41 @@ def frame(t):
     for a,m,l in TL['shake']:
         if 0<=t-a<l:q+=m*(1-(t-a)/l)**2
     ox,oy,an=shake(t,q);z0=1+q/700
-    if k=='face':
+    if k in('pcu','hcu'):
+        # حركة الرأس مع الكلام ورمش العين
+        f8=int(s*12);v_=vol(sh['v'],t);w_=rng(int(s*3)+sh['v']*50).random(2)-.5;w2=rng(int(s*3)+1+sh['v']*50).random(2)-.5;u_=io(s*3%1);BOB[0]=((w_[0]*(1-u_)+w2[0]*u_)*46,-min(v_,1.2)*17+(w_[1]*(1-u_)+w2[1]*u_)*26+4)
+        sh_=max([{0:.6,1:1,2:1,3:.5}.get(round((t-b)*24),0) for b in sh.get('blink',[])]+[0])
+    else:BOB[0]=None
+    if k=='seq':
+        mv=seq(sh,t);cx,cy,z=cam(sh,t);en=sh.get('en',1.2);o=base('SEQ',cx,cy,z*z0,t,an+.012*math.sin(t*1.7),ox+7*math.sin(t*2.3),oy+6*math.sin(t*3.1),par=1,wind=0,en=en,flick=.35)
+        if mv:o=zblur(o,.07*mv,sh.get('foc',(.5,.45)))
+        X=cl(cx,.5/z,1-.5/z);Y=cl(cy,.5/z,1-.5/z);S=lambda x,y:(int(W/2+(x-X)*W*z),int(H/2+(y-Y)*H*z))
+        c=S(*sh['ctr']) if 'ctr' in sh else (540,850)
+        if sh.get('ln'):lines(o,T12*3,sh['ln'],sh.get('r0',760),(16,8,6),.75,c)
+        if sh.get('rush'):lines(o,T12*5,26,640,TEAL if sh['rush']>0 else RED,.32,c,True)
+        for h in sh.get('hits',[]):
+            a=t-h[0];q_=S(h[1],h[2]);col=[(200,235,255),TEAL,RED][h[3]]
+            if 0<=a<.8:
+                sparks(o,a,q_,int(110*h[4]),h[0]*10,col,2000*h[4]**.5)
+                if a<.3:g=(1-a/.3);r=np.exp(-(((xx-q_[0])**2+(yy-q_[1])**2)/(210*h[4]*(.5+g))**2));add(o,r[...,None]*np.float32(col),g*1.1);lines(o,T12*3+1,int(60*g*h[4]),560,(255,250,240),.5*g,q_,True)
+                if a<.6:
+                    R_=eo(a/.6)*900*h[4];e=np.sqrt((xx-q_[0])**2+((yy-q_[1])*1.15)**2);add(o,np.exp(-((e-R_)/(10+30*a))**2)[...,None]*np.float32(col),(1-a/.6)*.5)
+        for h in sh.get('dust',[]):
+            a=t-h[0]
+            if 0<=a<.9:
+                r=rng(int(h[0]*100));l=np.zeros((H//8,W//8),np.float32)
+                for _ in range(26):
+                    dx=(r.random()-.5)*2;p0=S(h[1]+dx*.13+h[3]*eo(a/.9)*(.05+.18*r.random()),h[2]-.05*eo(a/.9)*r.random());cv2.circle(l,(p0[0]//8,p0[1]//8),int((8+r.random()*16)*(.4+eo(a/.9))),float(.25+r.random()*.3),-1,cv2.LINE_AA)
+                l=cv2.resize(cv2.GaussianBlur(l,(0,0),3.5),(W,H))[...,None]*(1-a/.9);o=o*(1-l*.8)+l*.8*np.float32((150,128,112))
+        if sh.get('rub'):rubble(o,.1+s*.5,sh['rub'],14,(540,1500))
+        ember(o,t,34,sh['at'],sh.get('em',[190,180,120]),sh.get('eu',150))
+        if any(0<=t-x<.04 for x in sh.get('ink',[])):impact(o,0)
+    elif k=='face':
         o=base('face',.5,mix(.42,.46,io(p)),mix(1.0,1.1,io(p))*z0,t,an,ox,oy,par=1.03);ember(o,t,40,1,(150,130,60),60)
     elif k=='pcu':
-        m=vol(sh['v'],t);z=mix(*sh['z'],p);o=base('pcu',sh.get('x',.5),sh.get('y',.42),z,t,mix(-.012,.012,p),0,0,par=1.03,open_=1 if m>.33 and T12%2==0 or m>.75 else 0,flick=0);o*=np.float32([1,1,1+.03*math.sin(t*17)+.02*math.sin(t*31)]);ember(o,t,46,3,(40,110,255),160)
+        m=vol(sh['v'],t);z=mix(*sh['z'],p);o=base('pcu',sh.get('x',.5),sh.get('y',.42),z,t,mix(-.012,.012,p),0,0,par=1.03,open_=1 if m>.33 and T12%2==0 or m>.75 else 0,flick=0,shut=sh_);o*=np.float32([1,1,1+.03*math.sin(t*17)+.02*math.sin(t*31)]);ember(o,t,46,3,(40,110,255),160)
     elif k=='hcu':
-        m=vol(sh['v'],t);z=mix(*sh['z'],p);o=base('hcu',sh.get('x',.5),sh.get('y',.4),z,t,mix(.01,-.01,p),0,0,par=1.03,open_=1 if m>.33 and T12%2==0 or m>.75 else 0,flick=0);ember(o,t,36,5,(190,170,90),50)
+        m=vol(sh['v'],t);z=mix(*sh['z'],p);o=base('hcu',sh.get('x',.5),sh.get('y',.4),z,t,mix(.01,-.01,p),0,0,par=1.03,open_=1 if m>.33 and T12%2==0 or m>.75 else 0,flick=0,shut=sh_);ember(o,t,36,5,(190,170,90),50)
     elif k=='eyes':
         o=base('eyes',.5,mix(.4,.42,p),mix(1.5,1.12,eo(p*1.4))*z0,t,an,ox,oy,en=1.5,flick=.5);g=cl((s-.25)/.25)*(.6+.4*math.sin(t*26))
         for ex,ey in((.24,.425),(.77,.395)):
